@@ -1,506 +1,264 @@
 import java.awt.Color;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.Rectangle;
 import java.awt.Image;
 import java.awt.Point;
+import java.awt.Rectangle;
+import java.awt.event.KeyEvent;
+import java.awt.event.KeyListener;
 
+import javax.imageio.ImageIO;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 
 import java.io.File;
-import javax.imageio.ImageIO;
-
 import java.util.Random;
 
 /**
- * A Game board on which to place and move players.
- * 
- * @author PLTW
- * @version 1.0
+ * Escape Room Game Board with Arrow-key movement,
+ * prize pickup (E), invisible traps, 5 lives, and Shift-jump.
  */
-public class GameGUI extends JComponent
+public class GameGUI extends JComponent implements KeyListener
 {
-  static final long serialVersionUID = 141L; // problem 1.4.1
+    static final long serialVersionUID = 141L;
 
-  private static final int WIDTH = 510;
-  private static final int HEIGHT = 360;
-  private static final int SPACE_SIZE = 60;
-  private static final int GRID_W = 8;
-  private static final int GRID_H = 5;
-  private static final int START_LOC_X = 15;
-  private static final int START_LOC_Y = 15;
-  
-  // initial placement of player
-  int x = START_LOC_X; 
-  int y = START_LOC_Y;
+    private static final int WIDTH = 510;
+    private static final int HEIGHT = 360;
+    private static final int SPACE_SIZE = 60;
+    private static final int GRID_W = 8;
+    private static final int GRID_H = 5;
+    private static final int START_LOC_X = 15;
+    private static final int START_LOC_Y = 15;
 
-  // grid image to show in background
-  private Image bgImage;
+    // player position
+    private int x = START_LOC_X;
+    private int y = START_LOC_Y;
+    private Point playerLoc = new Point(x, y);
 
-  // player image and info
-  private Image player;
-  private Point playerLoc;
-  private int playerSteps;
+    // images
+    private Image bgImage;
+    private Image player;
+    private Image prizeImage;
 
-  // walls, prizes, traps
-  private int totalWalls;
-  private Rectangle[] walls; 
-  private Image prizeImage;
-  private int totalPrizes;
-  private Rectangle[] prizes;
-  private int totalTraps;
-  private Rectangle[] traps;
+    // objects
+    private Rectangle[] walls = new Rectangle[0];
+    private Rectangle[] prizes = new Rectangle[0];
+    private Rectangle[] traps = new Rectangle[0];
 
-  // scores, sometimes awarded as (negative) penalties
-  private int prizeVal = 10;
-  private int trapVal = 5;
-  private int endVal = 10;
-  private int offGridVal = 5; // penalty only
-  private int hitWallVal = 5;  // penalty only
+    // counts
+    private int totalWalls = 20;
+    private int totalPrizes = 3;
+    private int totalTraps = 5;
 
-  // game frame
-  private JFrame frame;
+    // scoring & lives
+    private int score = 0;
+    private int playerSteps = 0;
+    private int lives = 5;
 
-  /**
-   * Constructor for the GameGUI class.
-   * Creates a frame with a background image and a player that will move around the board.
-   */
-  public GameGUI()
-  {
-    
-    try {
-      bgImage = ImageIO.read(new File("grid.png"));      
-    } catch (Exception e) {
-      System.err.println("Could not open file grid.png");
-    }      
-    try {
-      prizeImage = ImageIO.read(new File("coin.png"));      
-    } catch (Exception e) {
-      System.err.println("Could not open file coin.png");
-    }
-  
-    // player image, student can customize this image by changing file on disk
-    try {
-      player = ImageIO.read(new File("player.png"));      
-    } catch (Exception e) {
-     System.err.println("Could not open file player.png");
-    }
-    // save player location
-    playerLoc = new Point(x,y);
+    // scoring constants
+    private final int prizeVal = 10;
+    private final int trapPenalty = 5;
+    private final int offGridPenalty = 5;
+    private final int hitWallPenalty = 5;
+    private final int endVal = 10;
 
-    // create the game frame
-    frame = new JFrame();
-    frame.setTitle("EscapeRoom");
-    frame.setSize(WIDTH, HEIGHT);
-    frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-    frame.add(this);
-    frame.setVisible(true);
-    frame.setResizable(false); 
+    // window
+    private JFrame frame;
 
-    // set default config
-    totalWalls = 20;
-    totalPrizes = 3;
-    totalTraps = 5;
-  }
-
- /**
-  * After a GameGUI object is created, this method adds the walls, prizes, and traps to the gameboard.
-  * Note that traps and prizes may occupy the same location.
-  */
-  public void createBoard()
-  {
-    traps = new Rectangle[totalTraps];
-    createTraps();
-    
-    prizes = new Rectangle[totalPrizes];
-    createPrizes();
-
-    walls = new Rectangle[totalWalls];
-    createWalls();
-  }
-
-  /**
-   * Increment/decrement the player location by the amount designated.
-   * This method checks for bumping into walls and going off the grid,
-   * both of which result in a penalty.
-   * <P>
-   * precondition: amount to move is not larger than the board, otherwise player may appear to disappear
-   * postcondition: increases number of steps even if the player did not actually move (e.g. bumping into a wall)
-   * <P>
-   * @param incrx amount to move player in x direction
-   * @param incry amount to move player in y direction
-   * @return penalty score for hitting a wall or potentially going off the grid, 0 otherwise
-   */
-  public int movePlayer(int incrx, int incry)
-  {
-      int newX = x + incrx;
-      int newY = y + incry;
-      
-      // increment regardless of whether player really moves
-      playerSteps++;
-
-      // check if off grid horizontally and vertically
-      if ( (newX < 0 || newX > WIDTH-SPACE_SIZE) || (newY < 0 || newY > HEIGHT-SPACE_SIZE) )
-      {
-        System.out.println ("OFF THE GRID!");
-        return -offGridVal;
-      }
-
-      // determine if a wall is in the way
-      for (Rectangle r: walls)
-      {
-        // this rect. location
-        int startX =  (int)r.getX();
-        int endX  =  (int)r.getX() + (int)r.getWidth();
-        int startY =  (int)r.getY();
-        int endY = (int) r.getY() + (int)r.getHeight();
-
-        // (Note: the following if statements could be written as huge conditional but who wants to look at that!?)
-        // moving RIGHT, check to the right
-        if ((incrx > 0) && (x <= startX) && (startX <= newX) && (y >= startY) && (y <= endY))
-        {
-          System.out.println("A WALL IS IN THE WAY");
-          return -hitWallVal;
-        }
-        // moving LEFT, check to the left
-        else if ((incrx < 0) && (x >= startX) && (startX >= newX) && (y >= startY) && (y <= endY))
-        {
-          System.out.println("A WALL IS IN THE WAY");
-          return -hitWallVal;
-        }
-        // moving DOWN check below
-        else if ((incry > 0) && (y <= startY && startY <= newY && x >= startX && x <= endX))
-        {
-          System.out.println("A WALL IS IN THE WAY");
-          return -hitWallVal;
-        }
-        // moving UP check above
-        else if ((incry < 0) && (y >= startY) && (startY >= newY) && (x >= startX) && (x <= endX))
-        {
-          System.out.println("A WALL IS IN THE WAY");
-          return -hitWallVal;
-        }     
-      }
-
-      // all is well, move player
-      x += incrx;
-      y += incry;
-      repaint();   
-      return 0;   
-  }
-
-  /**
-   * Check the space adjacent to the player for a trap. The adjacent location is one space away from the player, 
-   * designated by newx, newy.
-   * <P>
-   * precondition: newx and newy must be the amount a player regularly moves, otherwise an existing trap may go undetected
-   * <P>
-   * @param newx a location indicating the space to the right or left of the player
-   * @param newy a location indicating the space above or below the player
-   * @return true if the new location has a trap that has not been sprung, false otherwise
-   */
-  public boolean isTrap(int newx, int newy)
-  {
-    double px = playerLoc.getX() + newx;
-    double py = playerLoc.getY() + newy;
-
-
-    for (Rectangle r: traps)
+    public GameGUI()
     {
-      // DEBUG: System.out.println("trapx:" + r.getX() + " trapy:" + r.getY() + "\npx: " + px + " py:" + py);
-      // zero size traps have already been sprung, ignore
-      if (r.getWidth() > 0)
-      {
-        // if new location of player has a trap, return true
-        if (r.contains(px, py))
-        {
-          System.out.println("A TRAP IS AHEAD");
-          return true;
-        }
-      }
+        try { bgImage = ImageIO.read(new File("grid.png")); } catch(Exception e){System.err.println("grid.png missing");}
+        try { prizeImage = ImageIO.read(new File("coin.png")); } catch(Exception e){System.err.println("coin.png missing");}
+        try { player = ImageIO.read(new File("player.png")); } catch(Exception e){System.err.println("player.png missing");}
+        frame = new JFrame();
+        frame.setSize(WIDTH, HEIGHT);
+        frame.setTitle("EscapeRoom");
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        frame.add(this);
+        frame.setVisible(true);
+        frame.setResizable(false);
+
+        // keyboard input
+        frame.addKeyListener(this);
+        frame.setFocusable(true);
+        frame.requestFocus();
     }
-    // there is no trap where player wants to go
-    return false;
-  }
 
-  /**
-   * Spring the trap. Traps can only be sprung once and attempts to spring
-   * a sprung task results in a penalty.
-   * <P>
-   * precondition: newx and newy must be the amount a player regularly moves, otherwise an existing trap may go unsprung
-   * <P>
-   * @param newx a location indicating the space to the right or left of the player
-   * @param newy a location indicating the space above or below the player
-   * @return a positive score if a trap is sprung, otherwise a negative penalty for trying to spring a non-existent trap
-   */
-  public int springTrap(int newx, int newy)
-  {
-    double px = playerLoc.getX() + newx;
-    double py = playerLoc.getY() + newy;
-
-    // check all traps, some of which may be already sprung
-    for (Rectangle r: traps)
+    /** Build walls, prizes, and traps */
+    public void createBoard()
     {
-      // DEBUG: System.out.println("trapx:" + r.getX() + " trapy:" + r.getY() + "\npx: " + px + " py:" + py);
-      if (r.contains(px, py))
-      {
-        // zero size traps indicate it has been sprung, cannot spring again, so ignore
-        if (r.getWidth() > 0)
-        {
-          r.setSize(0,0);
-          System.out.println("TRAP IS SPRUNG!");
-          return trapVal;
+        Random rand = new Random();
+
+        // traps
+        traps = new Rectangle[totalTraps];
+        for (int i = 0; i < totalTraps; i++) {
+            int h = rand.nextInt(GRID_H);
+            int w = rand.nextInt(GRID_W);
+            traps[i] = new Rectangle(w * SPACE_SIZE + 15, h * SPACE_SIZE + 15, 15, 15);
         }
-      }
+
+        // prizes
+        prizes = new Rectangle[totalPrizes];
+        for (int i = 0; i < totalPrizes; i++) {
+            int h = rand.nextInt(GRID_H);
+            int w = rand.nextInt(GRID_W);
+            prizes[i] = new Rectangle(w * SPACE_SIZE + 15, h * SPACE_SIZE + 15, 15, 15);
+        }
+
+        // walls
+        walls = new Rectangle[totalWalls];
+        for (int i = 0; i < totalWalls; i++) {
+            int h = rand.nextInt(GRID_H);
+            int w = rand.nextInt(GRID_W);
+            if (rand.nextInt(2) == 0)
+                walls[i] = new Rectangle(w * SPACE_SIZE + SPACE_SIZE - 5, h * SPACE_SIZE, 8, SPACE_SIZE);
+            else
+                walls[i] = new Rectangle(w * SPACE_SIZE, h * SPACE_SIZE + SPACE_SIZE - 5, SPACE_SIZE, 8);
+        }
     }
-    // no trap here, penalty
-    System.out.println("THERE IS NO TRAP HERE TO SPRING");
-    return -trapVal;
-  }
 
-  /**
-   * Pickup a prize and score points. If no prize is in that location, this results in a penalty.
-   * <P>
-   * @return positive score if a location had a prize to be picked up, otherwise a negative penalty
-   */
-  public int pickupPrize()
-  {
-    double px = playerLoc.getX();
-    double py = playerLoc.getY();
-
-    for (Rectangle p: prizes)
+    /** Keyboard controls */
+    public void keyPressed(KeyEvent e)
     {
-      // DEBUG: System.out.println("prizex:" + p.getX() + " prizey:" + p.getY() + "\npx: " + px + " py:" + py);
-      // if location has a prize, pick it up
-      if (p.getWidth() > 0 && p.contains(px, py))
-      {
-        System.out.println("YOU PICKED UP A PRIZE!");
-        p.setSize(0,0);
+        int code = e.getKeyCode();
+        boolean jump = e.isShiftDown(); // Shift = jump 2 spaces
+        int step = jump ? SPACE_SIZE * 2 : SPACE_SIZE;
+
+        if (code == KeyEvent.VK_LEFT)  handleMove(-step, 0);
+        if (code == KeyEvent.VK_RIGHT) handleMove(step, 0);
+        if (code == KeyEvent.VK_UP)    handleMove(0, -step);
+        if (code == KeyEvent.VK_DOWN)  handleMove(0, step);
+        if (code == KeyEvent.VK_E)     pickPrize();
+    }
+    @Override
+    public void keyReleased(KeyEvent e) {}
+    @Override
+    public void keyTyped(KeyEvent e) {}
+
+    /** Attempt to move the player and update score/lives */
+    private void handleMove(int dx, int dy)
+    {
+        int penalty = movePlayer(dx, dy);
+        if (penalty == 0) {
+            playerSteps++;
+            score++; // +1 per successful move
+            checkTrap();
+        } else {
+            score += penalty; // wall/off-grid penalties are negative
+        }
+        updateTitle();
+    }
+
+    /** Pick up prize at current location */
+    private void pickPrize()
+    {
+        score += pickupPrize();
+        updateTitle();
+    }
+
+    /** Check for trap collision */
+    private void checkTrap()
+    {
+        for (Rectangle t : traps) {
+            if (t.getWidth() > 0 && t.contains(playerLoc)) {
+                t.setSize(0, 0);
+                lives--;
+                score -= trapPenalty;
+                System.out.println("TRAP! Lives left: " + lives);
+                if (lives <= 0) {
+                    System.out.println("Game Over!");
+                    endGame();
+                }
+            }
+        }
+    }
+
+    /** Update window title */
+    private void updateTitle()
+    {
+        frame.setTitle("Score: " + score + "   Lives: " + lives + "   Steps: " + playerSteps);
+    }
+
+    /** Actual movement logic with wall/off-grid detection */
+    private int movePlayer(int incrx, int incry)
+    {
+        int newX = x + incrx;
+        int newY = y + incry;
+
+        // off grid?
+        if (newX < 0 || newX > WIDTH - SPACE_SIZE || newY < 0 || newY > HEIGHT - SPACE_SIZE) {
+            System.out.println("OFF THE GRID!");
+            return -offGridPenalty;
+        }
+
+        // wall collision?
+        for (Rectangle r : walls) {
+            int startX = (int) r.getX();
+            int endX   = startX + (int) r.getWidth();
+            int startY = (int) r.getY();
+            int endY   = startY + (int) r.getHeight();
+
+            if ((incrx > 0) && (x <= startX) && (startX <= newX) && (y >= startY) && (y <= endY)) return -hitWallPenalty;
+            if ((incrx < 0) && (x >= startX) && (startX >= newX) && (y >= startY) && (y <= endY)) return -hitWallPenalty;
+            if ((incry > 0) && (y <= startY) && (startY <= newY) && (x >= startX) && (x <= endX)) return -hitWallPenalty;
+            if ((incry < 0) && (y >= startY) && (startY >= newY) && (x >= startX) && (x <= endX)) return -hitWallPenalty;
+        }
+
+        x += incrx;
+        y += incry;
+        // immediately update player location so collision checks (which may run
+        // before paintComponent finishes) have the correct coordinates
+        playerLoc.setLocation(x, y);
         repaint();
-        return prizeVal;
-      }
+        return 0;
     }
-    System.out.println("OOPS, NO PRIZE HERE");
-    return -prizeVal;  
-  }
 
-  /**
-   * Return the numbers of steps the player has taken.
-   * <P>
-   * @return the number of steps
-   */
-  public int getSteps()
-  {
-    return playerSteps;
-  }
-  
-  /**
-   * Set the designated number of prizes in the game.  This can be used to customize the gameboard configuration.
-   * <P>
-   * precondition p must be a positive, non-zero integer
-   * <P>
-   * @param p number of prizes to create
-   */
-  public void setPrizes(int p) 
-  {
-    totalPrizes = p;
-  }
-  
-  /**
-   * Set the designated number of traps in the game. This can be used to customize the gameboard configuration.
-   * <P>
-   * precondition t must be a positive, non-zero integer
-   * <P>
-   * @param t number of traps to create
-   */
-  public void setTraps(int t) 
-  {
-    totalTraps = t;
-  }
-  
-  /**
-   * Set the designated number of walls in the game. This can be used to customize the gameboard configuration.
-   * <P>
-   * precondition t must be a positive, non-zero integer
-   * <P>
-   * @param w number of walls to create
-   */
-  public void setWalls(int w) 
-  {
-    totalWalls = w;
-  }
-
-  /**
-   * Reset the board to replay existing game. The method can be called at any time but results in a penalty if called
-   * before the player reaches the far right wall.
-   * <P>
-   * @return positive score for reaching the far right wall, penalty otherwise
-   */
-  public int replay()
-  {
-
-    int win = playerAtEnd();
-  
-    // resize prizes and traps to "reactivate" them
-    for (Rectangle p: prizes)
-      p.setSize(SPACE_SIZE/3, SPACE_SIZE/3);
-    for (Rectangle t: traps)
-      t.setSize(SPACE_SIZE/3, SPACE_SIZE/3);
-
-    // move player to start of board
-    x = START_LOC_X;
-    y = START_LOC_Y;
-    playerSteps = 0;
-    repaint();
-    return win;
-  }
-
- /**
-  * End the game, checking if the player made it to the far right wall.
-  * <P>
-  * @return positive score for reaching the far right wall, penalty otherwise
-  */
-  public int endGame() 
-  {
-    int win = playerAtEnd();
-  
-    setVisible(false);
-    frame.dispose();
-    return win;
-  }
-
-  /*------------------- public methods not to be called as part of API -------------------*/
-
-  /** 
-   * For internal use and should not be called directly: Users graphics buffer to paint board elements.
-   */
-  public void paintComponent(Graphics g) {
-    super.paintComponent(g);
-    Graphics2D g2 = (Graphics2D)g;
-
-    // draw grid
-    g.drawImage(bgImage, 0, 0, null);
-
-    // add (invisible) traps
-    for (Rectangle t : traps)
+    /** Pick up prize if present */
+    private int pickupPrize()
     {
-      g2.setPaint(Color.WHITE); 
-      g2.fill(t);
+        for (Rectangle p : prizes) {
+            if (p.getWidth() > 0 && p.contains(playerLoc)) {
+                System.out.println("YOU PICKED UP A PRIZE!");
+                p.setSize(0, 0);
+                repaint();
+                return prizeVal;
+            }
+        }
+        System.out.println("No prize here.");
+        return -prizeVal;
     }
 
-    // add prizes
-    for (Rectangle p : prizes)
+    /** End the game and close window */
+    private void endGame()
     {
-      // picked up prizes are 0 size so don't render
-      if (p.getWidth() > 0) 
-      {
-      int px = (int)p.getX();
-      int py = (int)p.getY();
-      g.drawImage(prizeImage, px, py, null);
-      }
+        int bonus = (x > (WIDTH - 2 * SPACE_SIZE)) ? endVal : -endVal;
+        score += bonus;
+        System.out.println("Final Score: " + score + "   Steps: " + playerSteps);
+        frame.setVisible(false);
+        frame.dispose();
     }
 
-    // add walls
-    for (Rectangle r : walls) 
+    /** Paint board */
+    @Override
+    public void paintComponent(Graphics g)
     {
-      g2.setPaint(Color.BLACK);
-      g2.fill(r);
+        super.paintComponent(g);
+        Graphics2D g2 = (Graphics2D) g;
+
+        g.drawImage(bgImage, 0, 0, null);
+
+        // draw walls
+        g2.setPaint(Color.BLACK);
+        for (Rectangle r : walls) g2.fill(r);
+
+        // draw prizes
+        for (Rectangle p : prizes) {
+            if (p.getWidth() > 0)
+                g.drawImage(prizeImage, (int) p.getX(), (int) p.getY(), null);
+        }
+
+        // player
+        g.drawImage(player, x, y, 40, 40, null);
+        playerLoc.setLocation(x, y);
     }
-   
-    // draw player, saving its location
-    g.drawImage(player, x, y, 40,40, null);
-    playerLoc.setLocation(x,y);
-  }
-
-  /*------------------- private methods -------------------*/
-
-  /*
-   * Add randomly placed prizes to be picked up.
-   * Note:  prizes and traps may occupy the same location, with traps hiding prizes
-   */
-  private void createPrizes()
-  {
-    int s = SPACE_SIZE; 
-    Random rand = new Random();
-     for (int numPrizes = 0; numPrizes < totalPrizes; numPrizes++)
-     {
-      int h = rand.nextInt(GRID_H);
-      int w = rand.nextInt(GRID_W);
-
-      Rectangle r;
-      r = new Rectangle((w*s + 15),(h*s + 15), 15, 15);
-      prizes[numPrizes] = r;
-     }
-  }
-
-  /*
-   * Add randomly placed traps to the board. They will be painted white and appear invisible.
-   * Note:  prizes and traps may occupy the same location, with traps hiding prizes
-   */
-  private void createTraps()
-  {
-    int s = SPACE_SIZE; 
-    Random rand = new Random();
-     for (int numTraps = 0; numTraps < totalTraps; numTraps++)
-     {
-      int h = rand.nextInt(GRID_H);
-      int w = rand.nextInt(GRID_W);
-
-      Rectangle r;
-      r = new Rectangle((w*s + 15),(h*s + 15), 15, 15);
-      traps[numTraps] = r;
-     }
-  }
-
-  /*
-   * Add walls to the board in random locations 
-   */
-  private void createWalls()
-  {
-     int s = SPACE_SIZE; 
-
-     Random rand = new Random();
-     for (int numWalls = 0; numWalls < totalWalls; numWalls++)
-     {
-      int h = rand.nextInt(GRID_H);
-      int w = rand.nextInt(GRID_W);
-
-      Rectangle r;
-       if (rand.nextInt(2) == 0) 
-       {
-         // vertical wall
-         r = new Rectangle((w*s + s - 5),h*s, 8,s);
-       }
-       else
-       {
-         /// horizontal
-         r = new Rectangle(w*s,(h*s + s - 5), s, 8);
-       }
-       walls[numWalls] = r;
-     }
-  }
-
-  /**
-   * Checks if player as at the far right of the board 
-   * @return positive score for reaching the far right wall, penalty otherwise
-   */
-  private int playerAtEnd() 
-  {
-    int score;
-
-    double px = playerLoc.getX();
-    if (px > (WIDTH - 2*SPACE_SIZE))
-    {
-      System.out.println("YOU MADE IT!");
-      score = endVal;
-    }
-    else
-    {
-      System.out.println("OOPS, YOU QUIT TOO SOON!");
-      score = -endVal;
-    }
-    return score;
-  
-  }
 }
